@@ -1,0 +1,21 @@
+tracker:
+  engine: bytetrack
+  conf_thres: 0.25
+  iou_thres: 0.5
+  max_age: 30
+  min_hits: 3
+
+metrics:
+  sg_window: 11
+  sg_polyorder: 3
+  min_track_seconds: 1.0
+  gap_interp_frames: 2
+
+classify:
+  who_edition: 5
+  pr:
+    vap_um_s: 25.0
+    str: 0.8
+    vsl_um_s: 25.0
+  np:
+    min_vcl_um_s: 5.0

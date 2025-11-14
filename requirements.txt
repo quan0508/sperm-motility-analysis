@@ -1,0 +1,49 @@
+# Core API and auth
+fastapi
+uvicorn[standard]
+pydantic
+python-multipart
+python-jose[cryptography]
+passlib[bcrypt]
+argon2-cffi
+email-validator
+orjson
+
+# Configuration
+python-dotenv
+pydantic-settings
+
+# Database and queue
+pymongo
+motor
+redis
+celery
+tenacity
+
+# Worker ML stack
+torch
+ultralytics
+supervision
+opencv-python-headless
+numpy
+pandas
+scipy
+scikit-image
+matplotlib
+seaborn
+ffmpeg-python
+
+# Frontend
+streamlit
+requests
+plotly
+
+# Reporting & logging
+reportlab
+structlog
+loguru
+
+# Testing
+pytest
+pytest-asyncio
+httpx
