@@ -52,4 +52,5 @@ async def get_job(job_id: str, db=Depends(get_db), user=Depends(get_current_user
         "progress": int(job.get("progress", 0)),
         "error": job.get("error"),
         "analysis_id": analysis_id,
+        "quality": job.get("quality"),
     }

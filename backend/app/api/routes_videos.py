@@ -3,6 +3,7 @@ from typing import Optional
 from ..db.mongo import get_db, get_gridfs
 from ..middleware.auth import get_current_user
 from ..schemas.videos import VideoUploadResponse
+from ..core.config import settings
 from bson import ObjectId
 import datetime
 
@@ -12,8 +13,8 @@ router = APIRouter()
 @router.post("/", response_model=VideoUploadResponse)
 async def upload_video(
     file: UploadFile = File(...),
-    fps: float = Form(...),
-    microns_per_pixel: float = Form(...),
+    fps: float = Form(default=settings.DEFAULT_FPS),
+    microns_per_pixel: float = Form(default=settings.DEFAULT_UM_PER_PX),
     notes: Optional[str] = Form(None),
     db=Depends(get_db),
     fs=Depends(get_gridfs),

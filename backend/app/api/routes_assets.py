@@ -1,5 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import StreamingResponse
+from fastapi import APIRouter, Depends, HTTPException, Response
 from ..db.mongo import get_db
 from ..middleware.auth import get_current_user
 from bson import ObjectId
@@ -22,13 +21,22 @@ async def get_asset(file_id: str, db=Depends(get_db), user=Depends(get_current_u
     except Exception:
         raise HTTPException(status_code=404, detail="Asset not found")
 
-    async def file_iterator():
+    try:
+        # Read entire file content into memory for simplicity/reliability.
+        # These preview images are small so this is acceptable.
+        chunks = []
         while True:
             chunk = await stream.readchunk()
             if not chunk:
                 break
-            yield chunk
+            chunks.append(chunk)
+    finally:
         await stream.close()
 
-    headers = {"Content-Type": stream.metadata.get("content_type", "application/octet-stream") if stream.metadata else "application/octet-stream"}
-    return StreamingResponse(file_iterator(), headers=headers)
+    data = b"".join(chunks)
+    content_type = (
+        stream.metadata.get("content_type", "application/octet-stream")
+        if getattr(stream, "metadata", None) is not None
+        else "application/octet-stream"
+    )
+    return Response(content=data, media_type=content_type)

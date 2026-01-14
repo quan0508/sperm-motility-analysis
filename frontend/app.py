@@ -8,12 +8,16 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.append(str(ROOT))
 
+from shared.config import get_settings
 from frontend.client.api import APIError, register, login, upload_video, create_job, get_job, get_analysis, list_analyses
+
+# Load global settings once for Streamlit configuration
+GLOBAL_SETTINGS = get_settings()
 
 # Page config with collapsed sidebar
 st.set_page_config(page_title="Sperm Motility Analysis", layout="wide", initial_sidebar_state="collapsed")
 
-# Hide sidebar completely with CSS
+# Hide sidebar completely and define custom layout styles
 st.markdown(
     """
     <style>
@@ -22,6 +26,97 @@ st.markdown(
     }
     [data-testid="collapsedControl"] {
         display: none;
+    }
+
+    /* Stepper styles */
+    .stepper-container {
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        gap: 2.5rem;
+        margin: 1rem 0 1.5rem 0;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    .stepper-item {
+        text-align: center;
+        font-size: 0.9rem;
+        color: #64748b;
+    }
+    .stepper-circle {
+        width: 32px;
+        height: 32px;
+        border-radius: 999px;
+        border: 2px solid #e2e8f0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        margin: 0 auto 0.25rem auto;
+        font-weight: 600;
+        background: #f8fafc;
+    }
+    .stepper-circle.active {
+        background: #4f46e5;
+        border-color: #4f46e5;
+        color: white;
+    }
+    .stepper-label.active {
+        color: #111827;
+        font-weight: 600;
+    }
+
+    /* Card and upload area */
+    .card {
+        background: #ffffff;
+        border-radius: 16px;
+        padding: 24px 28px;
+        box-shadow: 0 10px 25px rgba(15, 23, 42, 0.06);
+        border: 1px solid #e5e7eb;
+    }
+    .note-bar {
+        margin-top: 16px;
+        background: #eef2ff;
+        border-radius: 12px;
+        padding: 10px 14px;
+        font-size: 0.85rem;
+        color: #1f2933;
+    }
+
+    /* Auth card and decorative "frame" */
+    .auth-card {
+        background: #ffffff;
+        border-radius: 16px;
+        padding: 24px 28px;
+        box-shadow: 0 10px 25px rgba(15, 23, 42, 0.06);
+        border: 1px solid #e5e7eb;
+        position: relative;
+        overflow: hidden;
+    }
+    .auth-frame {
+        position: absolute;
+        inset: 0;
+        border-radius: 16px;
+        border: 1px dashed rgba(79, 70, 229, 0.3);
+        pointer-events: none;
+    }
+    .auth-icon {
+        font-size: 1.6rem;
+        color: #4f46e5;
+        margin-right: 0.5rem;
+    }
+    .auth-header {
+        display: flex;
+        align-items: center;
+        margin-bottom: 0.75rem;
+    }
+    .auth-subtitle {
+        font-size: 0.9rem;
+        color: #6b7280;
+    }
+
+    /* Hide Streamlit's built-in limit text under the uploader */
+    div[data-testid="stFileUploadDropzone"] small,
+    div[data-testid="stFileUploadDropzone"] p:nth-of-type(2) {
+        display: none !important;
     }
     </style>
     """,
@@ -39,138 +134,167 @@ if "job_id" not in st.session_state:
     st.session_state.job_id = None
 if "analysis_id" not in st.session_state:
     st.session_state.analysis_id = None
+if "quality_warning_shown" not in st.session_state:
+    st.session_state.quality_warning_shown = False
 
 st.title("🔬 Sperm Motility Analysis")
+
+# Simple 3-step progress indicator matching current phase
+current_phase = st.session_state.phase
+if current_phase in ("auth", "upload"):
+    active_step = 1
+elif current_phase == "processing":
+    active_step = 2
+else:
+    active_step = 3
+
+step_labels = ["Upload Video", "Analysis", "Results"]
+cols = st.columns(3)
+for idx, col in enumerate(cols, start=1):
+    with col:
+        is_active = idx == active_step
+        circle_class = "stepper-circle active" if is_active else "stepper-circle"
+        label_class = "stepper-label active" if is_active else "stepper-label"
+        st.markdown(
+            f"""
+            <div class="stepper-item">
+                <div class="{circle_class}">{idx}</div>
+                <div class="{label_class}">{step_labels[idx-1]}</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 
 # --- AUTH PHASE ---
 if st.session_state.phase == "auth":
     st.markdown("""
     ### Welcome to Sperm Motility Analysis System
     
-    This system analyzes sperm motility in video samples using AI-powered tracking and WHO-based classification.
+    This system analyzes sperm motility in video samples using AI-powered tracking and CASA-style kinematic metrics.
     
     **What you'll need:**
     - A video file (MP4, AVI, MOV, MKV, or WEBM format)
-    - Frame rate (FPS) of your video
-    - Microns per pixel calibration value for accurate measurements
     
     **Results provided:**
     - Progressive (PR) motility percentage
     - Non-progressive (NP) motility percentage
     - Immotile (IM) percentage
-    - Comparison with WHO 2010 reference limits
     """)
-    
-    st.markdown("---")
-    st.subheader("Authentication")
-    
-    mode = st.radio("Choose action:", ["Login", "Register"], horizontal=True)
-    
-    col1, col2 = st.columns(2)
-    with col1:
-        email = st.text_input("Email", key="auth_email")
-    with col2:
-        password = st.text_input("Password", type="password", key="auth_password")
-    
-    if mode == "Register":
-        confirm_password = st.text_input("Confirm Password", type="password", key="auth_confirm")
-        
-        if st.button("Register", type="primary"):
-            if not email or not password:
-                st.error("Email and password are required")
-            elif len(password) < 8:
-                st.error("Password must be at least 8 characters")
-            elif password != confirm_password:
-                st.error("Passwords do not match")
-            else:
-                try:
-                    register(email, password)
-                    st.success("Registration successful! Please login.")
-                    time.sleep(1)
-                    st.rerun()
-                except APIError as e:
-                    st.error(e.message)
-    else:
-        if st.button("Login", type="primary"):
-            if not email or not password:
-                st.error("Email and password are required")
-            else:
-                try:
-                    result = login(email, password)
-                    st.session_state.token = result["access_token"]
-                    st.session_state.phase = "upload"
-                    st.success("Login successful!")
-                    time.sleep(0.5)
-                    st.rerun()
-                except APIError as e:
-                    st.error(e.message)
+
+    # Centered auth card similar to the upload UI
+    col_outer_left, col_outer_center, col_outer_right = st.columns([0.2, 0.6, 0.2])
+    with col_outer_center:
+        st.markdown("<div class='auth-card'>", unsafe_allow_html=True)
+        st.markdown("<div class='auth-frame'></div>", unsafe_allow_html=True)
+
+        # Header with sperm-like icon and subtitle
+        st.markdown(
+            "<div class='auth-header'><span class='auth-icon'>🧬</span>"
+            "<div><strong>Authentication</strong><div class='auth-subtitle'>"
+            "Secure access to your CASA analysis workspace.</div></div></div>",
+            unsafe_allow_html=True,
+        )
+
+        mode = st.radio("Choose action:", ["Login", "Register"], horizontal=True)
+
+        col1, col2 = st.columns(2)
+        with col1:
+            email = st.text_input("Email", key="auth_email")
+        with col2:
+            password = st.text_input("Password", type="password", key="auth_password")
+
+        if mode == "Register":
+            confirm_password = st.text_input("Confirm Password", type="password", key="auth_confirm")
+
+            if st.button("Register", type="primary"):
+                if not email or not password:
+                    st.error("Email and password are required")
+                elif len(password) < 8:
+                    st.error("Password must be at least 8 characters")
+                elif password != confirm_password:
+                    st.error("Passwords do not match")
+                else:
+                    try:
+                        register(email, password)
+                        st.success("Registration successful! Please login.")
+                        time.sleep(1)
+                        st.rerun()
+                    except APIError as e:
+                        st.error(e.message)
+        else:
+            if st.button("Login", type="primary"):
+                if not email or not password:
+                    st.error("Email and password are required")
+                else:
+                    try:
+                        result = login(email, password)
+                        st.session_state.token = result["access_token"]
+                        st.session_state.phase = "upload"
+                        st.success("Login successful!")
+                        time.sleep(0.5)
+                        st.rerun()
+                    except APIError as e:
+                        st.error(e.message)
+
+        st.markdown("</div>", unsafe_allow_html=True)
 
 # --- UPLOAD PHASE ---
 elif st.session_state.phase == "upload":
-    st.subheader("📤 Upload Video for Analysis")
-    
-    st.markdown("""
-    Upload your sperm motility video and provide the required calibration parameters.
-    Analysis will start automatically after upload.
-    """)
-    
-    uploaded_file = st.file_uploader(
-        "Choose video file",
-        type=["mp4", "avi", "mov", "mkv", "webm"],
-        help="Upload a video file containing sperm sample for analysis"
-    )
-    
-    col1, col2 = st.columns(2)
-    with col1:
-        fps = st.number_input(
-            "Frame Rate (FPS)",
-            min_value=1.0,
-            max_value=240.0,
-            value=50.0,
-            step=1.0,
-            help="The frame rate at which the video was recorded"
+    # Card wrapper similar to the reference UI
+    col_outer_left, col_outer_center, col_outer_right = st.columns([0.2, 0.6, 0.2])
+    with col_outer_center:
+        st.markdown("<div class='card'>", unsafe_allow_html=True)
+        st.markdown("<h4>📤 Upload Video for Analysis</h4>", unsafe_allow_html=True)
+        st.markdown(
+            "<p>Upload your sperm motility video. Analysis will start automatically after upload.</p>",
+            unsafe_allow_html=True,
         )
-    with col2:
-        microns_per_pixel = st.number_input(
-            "Microns per Pixel",
-            min_value=0.001,
-            max_value=10.0,
-            value=0.2,
-            step=0.01,
-            format="%.4f",
-            help="Calibration value for converting pixels to microns"
+
+        # Native Streamlit uploader centered within the card
+        uploaded_file = st.file_uploader(
+            "Drag and drop file here",
+            type=["mp4", "avi", "mov", "mkv", "webm"],
+            help="Upload a video file containing sperm sample for analysis",
         )
-    
-    notes = st.text_input("Notes (optional)", help="Any additional notes about this sample")
-    
-    if st.button("Upload and Start Analysis", type="primary", disabled=uploaded_file is None):
-        if fps <= 0 or microns_per_pixel <= 0:
-            st.error("FPS and Microns per Pixel must be greater than zero")
-        else:
-            with st.spinner("Uploading video..."):
-                try:
-                    # Upload video
-                    upload_result = upload_video(
-                        st.session_state.token,
-                        uploaded_file.name,
-                        uploaded_file.getvalue(),
-                        fps,
-                        microns_per_pixel,
-                        notes if notes else None
-                    )
-                    st.session_state.video_id = upload_result["video_id"]
-                    
-                    # Create analysis job
-                    job_result = create_job(st.session_state.token, st.session_state.video_id)
-                    st.session_state.job_id = job_result["id"]
-                    st.session_state.phase = "processing"
-                    
-                    st.success(f"Video uploaded! Analysis started.")
-                    time.sleep(0.5)
-                    st.rerun()
-                except APIError as e:
-                    st.error(e.message)
-    
+
+        st.markdown(
+            f"<div class='note-bar'><strong>Note:</strong> Maximum file size is {GLOBAL_SETTINGS.MAX_UPLOAD_MB}MB. "
+            "Supported formats: MP4, AVI, MOV, MKV, WEBM, MPEG4.</div>",
+            unsafe_allow_html=True,
+        )
+
+        # Align primary action with the uploader within the card
+        if st.button("Upload and Start Analysis", type="primary", disabled=uploaded_file is None):
+            if uploaded_file is None:
+                st.error("Please select a file to upload.")
+            else:
+                file_bytes = uploaded_file.getvalue()
+                with st.spinner("Uploading video..."):
+                    try:
+                        # Upload video using system-level calibration parameters
+                        upload_result = upload_video(
+                            st.session_state.token,
+                            uploaded_file.name,
+                            file_bytes,
+                            GLOBAL_SETTINGS.DEFAULT_FPS,
+                            GLOBAL_SETTINGS.DEFAULT_UM_PER_PX,
+                            None,
+                        )
+                        st.session_state.video_id = upload_result["video_id"]
+
+                        # Create analysis job
+                        job_result = create_job(st.session_state.token, st.session_state.video_id)
+                        st.session_state.job_id = job_result["id"]
+                        st.session_state.phase = "processing"
+
+                        st.success("Video uploaded! Analysis started.")
+                        time.sleep(0.5)
+                        st.rerun()
+                    except APIError as e:
+                        st.error(e.message)
+
+        st.markdown("</div>", unsafe_allow_html=True)  # close card
+
     if st.button("Logout"):
         st.session_state.clear()
         st.rerun()
@@ -197,6 +321,19 @@ elif st.session_state.phase == "processing":
             
             progress_bar.progress(progress / 100.0)
             status_text.markdown(f"**Status:** {status.upper()} | **Progress:** {progress}%")
+
+            # Surface quality issues as soon as we know about them
+            quality = job_status.get("quality")
+            if quality and not quality.get("overall_ok", True) and not st.session_state.quality_warning_shown:
+                warnings = quality.get("warnings") or []
+                msg_lines = [
+                    "Video quality is outside recommended CASA quality ranges for reliable results.",
+                ]
+                if warnings:
+                    msg_lines.append("")
+                    msg_lines.extend(f"- {w}" for w in warnings)
+                st.warning("\n".join(msg_lines))
+                st.session_state.quality_warning_shown = True
             
             if status == "succeeded":
                 st.session_state.analysis_id = job_status.get("analysis_id")
@@ -246,12 +383,28 @@ elif st.session_state.phase == "results":
         try:
             analysis = get_analysis(st.session_state.token, st.session_state.analysis_id)
             summary = analysis.get("summary", {})
+
+            # Optional: quality warnings in results view as well
+            quality = summary.get("quality") if isinstance(summary, dict) else None
+            if quality and not quality.get("overall_ok", True):
+                warnings = quality.get("warnings") or []
+                msg_lines = [
+                    "Video quality was outside recommended CASA quality ranges for reliable results.",
+                ]
+                if warnings:
+                    msg_lines.append("")
+                    msg_lines.extend(f"- {w}" for w in warnings)
+                st.warning("\n".join(msg_lines))
             
             # Extract classification percentages
             pr_percent = summary.get("pr_percent", 0.0)
             np_percent = summary.get("np_percent", 0.0)
             im_percent = summary.get("im_percent", 0.0)
             total_motility = pr_percent + np_percent
+
+            # Optional preview images (frames with detected sperm), embedded as base64 PNGs
+            preview_image_b64_1 = summary.get("preview_image_1")
+            preview_image_b64_2 = summary.get("preview_image_2")
             
             # Display results in columns
             st.markdown("### Motility Classification")
@@ -267,75 +420,41 @@ elif st.session_state.phase == "results":
                 st.metric("Total Motility", f"{total_motility:.1f}%")
             
             st.markdown("---")
-            
-            # WHO 2010 reference comparison
-            st.markdown("### WHO 2010 Reference Comparison")
-            
-            # WHO 2010 lower reference limits: PR ≥ 32%, Total motility ≥ 40%
-            pr_meets = pr_percent >= 32.0
-            total_meets = total_motility >= 40.0
-            
-            col1, col2 = st.columns(2)
-            
-            with col1:
-                st.markdown("**Progressive Motility (PR)**")
-                st.markdown(f"Reference: ≥ 32%")
-                if pr_meets:
-                    st.success(f"✅ **Meets reference** ({pr_percent:.1f}% ≥ 32%)")
-                else:
-                    st.error(f"❌ **Below reference** ({pr_percent:.1f}% < 32%)")
-            
-            with col2:
-                st.markdown("**Total Motility (PR + NP)**")
-                st.markdown(f"Reference: ≥ 40%")
-                if total_meets:
-                    st.success(f"✅ **Meets reference** ({total_motility:.1f}% ≥ 40%)")
-                else:
-                    st.error(f"❌ **Below reference** ({total_motility:.1f}% < 40%)")
-            
-            st.markdown("---")
-            
-            # Overall interpretation
-            st.markdown("### Interpretation")
-            if pr_meets and total_meets:
-                st.success("""
-                **Normal sperm motility** according to WHO 2010 criteria. 
-                Both progressive motility and total motility meet or exceed the lower reference limits.
-                """)
-            elif total_meets and not pr_meets:
-                st.warning("""
-                **Borderline sperm motility**. Total motility meets the reference limit, but progressive motility is below the threshold.
-                Consider clinical context and other semen parameters.
-                """)
-            else:
-                st.error("""
-                **Below reference limits**. Sperm motility parameters are below WHO 2010 lower reference limits.
-                Clinical correlation and further evaluation are recommended.
-                """)
-            
-            # Additional metrics if available
+
+            # Kinematic Metrics (formerly "Additional Metrics")
             if "vcl_mean_um_s" in summary:
+                st.markdown("### Kinematic Metrics")
+                col1, col2 = st.columns(2)
+                with col1:
+                    st.metric("VCL (Curvilinear Velocity)", f"{summary.get('vcl_mean_um_s', 0):.2f} μm/s")
+                    st.metric("VSL (Straight-line Velocity)", f"{summary.get('vsl_mean_um_s', 0):.2f} μm/s")
+                    st.metric("VAP (Average Path Velocity)", f"{summary.get('vap_mean_um_s', 0):.2f} μm/s")
+                with col2:
+                    st.metric("LIN (Linearity)", f"{summary.get('lin_mean', 0):.3f}")
+                    st.metric("STR (Straightness)", f"{summary.get('str_mean', 0):.3f}")
+
+            # Example detection frames (at end of results view)
+            if preview_image_b64_1 or preview_image_b64_2:
+                import base64
                 st.markdown("---")
-                st.markdown("### Additional Metrics")
-                with st.expander("Show detailed velocity and trajectory metrics"):
-                    col1, col2 = st.columns(2)
-                    with col1:
-                        st.metric("VCL (Curvilinear Velocity)", f"{summary.get('vcl_mean_um_s', 0):.2f} μm/s")
-                        st.metric("VSL (Straight-line Velocity)", f"{summary.get('vsl_mean_um_s', 0):.2f} μm/s")
-                        st.metric("VAP (Average Path Velocity)", f"{summary.get('vap_mean_um_s', 0):.2f} μm/s")
-                    with col2:
-                        st.metric("LIN (Linearity)", f"{summary.get('lin_mean', 0):.3f}")
-                        st.metric("STR (Straightness)", f"{summary.get('str_mean', 0):.3f}")
-                        st.metric("WOB (Wobble)", f"{summary.get('wob_mean', 0):.3f}")
-            
-            # Debug info
-            st.markdown("---")
-            with st.expander("Debug Information"):
-                st.code(f"Video ID: {st.session_state.video_id}")
-                st.code(f"Job ID: {st.session_state.job_id}")
-                st.code(f"Analysis ID: {st.session_state.analysis_id}")
-                st.code(f"Total tracks analyzed: {summary.get('n_tracks', 0)}")
-            
+                st.markdown("### Example Detection Frames")
+
+                cols = st.columns(2)
+
+                def _render_preview(col, b64_data, label: str):
+                    if not b64_data:
+                        return
+                    try:
+                        img_bytes = base64.b64decode(b64_data)
+                        with col:
+                            st.image(img_bytes, caption=label)
+                    except Exception as e:
+                        with col:
+                            st.warning(f"Failed to render {label}: {e}")
+
+                _render_preview(cols[0], preview_image_b64_1, "Detection frame 1")
+                _render_preview(cols[1], preview_image_b64_2, "Detection frame 2")
+
             # Actions
             col1, col2 = st.columns(2)
             with col1:

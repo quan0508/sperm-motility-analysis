@@ -40,8 +40,8 @@ def read_video_to_temp(video_id: str) -> Tuple[str, Dict[str, Any]]:
                 break
             f.write(chunk)
     meta = {
-        "fps": float(video.get("fps", 30.0)),
-        "um_per_px": float(video.get("microns_per_pixel", 0.2)),
+        "fps": float(video.get("fps", settings.DEFAULT_FPS)),
+        "um_per_px": float(video.get("microns_per_pixel", settings.DEFAULT_UM_PER_PX)),
         "user_id": str(video.get("user_id")),
     }
     return tmp.name, meta
@@ -70,6 +70,29 @@ def save_tracks(analysis_id: str, tracks: List[Dict[str, Any]]):
     db["tracks"].insert_many(tracks)
 
 
+def save_preview_image(analysis_id: str, image_path: str, content_type: str = "image/png") -> str:
+    """Save a preview image for an analysis in GridFS and return its file id."""
+    db, fs = _get_sync_db()
+    filename = f"analysis_{analysis_id}_preview.png"
+    with open(image_path, "rb") as f:
+        data = f.read()
+    metadata = {"analysis_id": ObjectId(analysis_id), "content_type": content_type}
+    file_id = fs.upload_from_stream(filename, data, metadata=metadata)
+    return str(file_id)
+
+
+def update_analysis_summary(analysis_id: str, summary: Dict[str, Any]) -> None:
+    """Persist an updated summary dict on an existing analysis document."""
+    db, _ = _get_sync_db()
+    db["analyses"].update_one({"_id": ObjectId(analysis_id)}, {"$set": {"summary": summary}})
+
+
 def update_job(job_id: str, **fields):
     db, _ = _get_sync_db()
     db["jobs"].update_one({"_id": ObjectId(job_id)}, {"$set": fields})
+
+
+def set_video_quality(video_id: str, quality: Dict[str, Any]) -> None:
+    """Persist computed video quality summary on the video document."""
+    db, _ = _get_sync_db()
+    db["videos"].update_one({"_id": ObjectId(video_id)}, {"$set": {"quality": quality}})

@@ -132,14 +132,24 @@ def get_analysis(token: str, analysis_id: str):
         raise APIError(f"Failed to get analysis: {str(e)}")
 
 
-def get_asset_stream(token: str, asset_id: str):
+def get_asset_stream(token: str, asset_id: str) -> bytes:
+    """Fetch an asset (e.g. preview image) and return its raw bytes.
+
+    We avoid streaming here because the backend already streams the response in
+    chunks; letting `requests` fully download the content simplifies error
+    handling and avoids "Response ended prematurely" errors on some platforms.
+    """
     try:
-        r = requests.get(f"{BASE_URL}/assets/{asset_id}", headers=_auth_headers(token), stream=True, timeout=30)
+        r = requests.get(
+            f"{BASE_URL}/assets/{asset_id}",
+            headers=_auth_headers(token),
+            timeout=30,
+        )
         r.raise_for_status()
-        return r
+        return r.content
     except (ConnectionError, Timeout):
         raise APIError("Cannot reach API.")
     except requests.exceptions.HTTPError:
-        raise APIError(f"Asset not found or access denied.", r.status_code)
+        raise APIError("Asset not found or access denied.")
     except Exception as e:
         raise APIError(f"Failed to get asset: {str(e)}")
